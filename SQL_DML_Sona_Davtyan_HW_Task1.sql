@@ -275,10 +275,11 @@ COMMIT;
 INSERT INTO public.inventory (film_id, store_id, last_update)
 SELECT f.film_id, 1, CURRENT_DATE
 FROM public.film f
+CROSS JOIN generate_series(1, 2) AS copy_number -- postgre special solution
 WHERE f.title = 'Kill Bill: Vol. 1'
-  AND (SELECT COUNT(*) FROM public.inventory i WHERE i.film_id = f.film_id AND i.store_id = 1) < 2
-LIMIT 2
+  AND (SELECT COUNT(*) FROM public.inventory i WHERE i.film_id = f.film_id AND i.store_id = 1) < copy_number -- this line can be commented if you want to add more then 2 copies 
 RETURNING inventory_id, film_id, store_id;
+
 
 COMMIT;
 
@@ -286,9 +287,9 @@ COMMIT;
 INSERT INTO public.inventory (film_id, store_id, last_update)
 SELECT f.film_id, 1, CURRENT_DATE
 FROM public.film f
+CROSS JOIN generate_series(1, 2) AS copy_number
 WHERE f.title = 'Inglourious Basterds'
-  AND (SELECT COUNT(*) FROM public.inventory i WHERE i.film_id = f.film_id AND i.store_id = 1) < 2
-LIMIT 2
+  AND (SELECT COUNT(*) FROM public.inventory i WHERE i.film_id = f.film_id AND i.store_id = 1) < copy_number -- also this one
 RETURNING inventory_id, film_id, store_id;
 
 COMMIT;
@@ -297,9 +298,9 @@ COMMIT;
 INSERT INTO public.inventory (film_id, store_id, last_update)
 SELECT f.film_id, 1, CURRENT_DATE
 FROM public.film f
+CROSS JOIN generate_series(1, 2) AS copy_number 
 WHERE f.title = 'Kill Bill: Vol. 2'
-  AND (SELECT COUNT(*) FROM public.inventory i WHERE i.film_id = f.film_id AND i.store_id = 1) < 2
-LIMIT 2
+  AND (SELECT COUNT(*) FROM public.inventory i WHERE i.film_id = f.film_id AND i.store_id = 1) < copy_number -- this one too
 RETURNING inventory_id, film_id, store_id;
 
 COMMIT;
@@ -308,7 +309,6 @@ COMMIT;
 -- TASK 5: Update existing customer with personal data
 -- ============================================================================
 -- Find a customer with at least 43 rentals and 43 payments
--- IMPORTANT: Check first with SELECT before updating!
 
 -- Step 1: Verify customer to update
 SELECT c.customer_id, c.first_name, c.last_name,
@@ -323,13 +323,12 @@ ORDER BY rental_count DESC
 LIMIT 1;
 
 -- Step 2: Update customer with personal data
--- Using a CTE to find the customer dynamically
 
 UPDATE public.customer
 SET 
-    first_name = 'Sona', -- REPLACE WITH YOUR NAME
-    last_name = 'Davtyan',   -- REPLACE WITH YOUR NAME
-    email = 'davtyansona00@gmail.com', -- REPLACE WITH YOUR EMAIL
+    first_name = 'Sona', 
+    last_name = 'Davtyan',   
+    email = 'davtyansona00@gmail.com',
     address_id = (SELECT address_id FROM public.address LIMIT 1), -- Using existing address
     last_update = CURRENT_DATE
 WHERE customer_id = (
@@ -349,7 +348,7 @@ COMMIT;
 -- ============================================================================
 -- TASK 6: Remove rental and payment records for the updated customer
 -- ============================================================================
--- IMPORTANT: Verify with SELECT before deleting!
+
 
 -- Step 1: Check what will be deleted 
 SELECT 'rental' as table_name, COUNT(*) as record_count
@@ -479,7 +478,7 @@ INNER JOIN public.inventory i ON r.inventory_id = i.inventory_id
 INNER JOIN public.film f ON i.film_id = f.film_id
 INNER JOIN public.customer c ON r.customer_id = c.customer_id
 WHERE f.title = 'Inglourious Basterds'
-  AND c.first_name = 'Sona' AND c.last_name = 'Davtyan' -- REPLACE WITH YOUR NAME
+  AND c.first_name = 'Sona' AND c.last_name = 'Davtyan' 
   AND r.rental_date = '2017-06-15 11:00:00'::timestamp
   AND NOT EXISTS (
       SELECT 1 FROM public.payment p WHERE p.rental_id = r.rental_id
@@ -583,8 +582,6 @@ JOIN public.customer c ON r.customer_id = c.customer_id
 JOIN public.inventory i ON r.inventory_id = i.inventory_id
 JOIN public.film f ON i.film_id = f.film_id
 JOIN public.payment p ON r.rental_id = p.rental_id
-WHERE c.first_name = 'Sona' AND c.last_name = 'Davtyan' -- REPLACE WITH YOUR NAME
+WHERE c.first_name = 'Sona' AND c.last_name = 'Davtyan' 
   AND f.title IN ('Kill Bill: Vol. 1', 'Inglourious Basterds', 'Kill Bill: Vol. 2')
 ORDER BY r.rental_date;
-
-
