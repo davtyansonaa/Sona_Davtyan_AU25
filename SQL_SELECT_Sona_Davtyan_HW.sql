@@ -29,7 +29,7 @@ SELECT
 FROM 
     animation_films
 ORDER BY 
-    title ASC;
+    title;
 
 /*
  * Advantages:
@@ -62,7 +62,7 @@ WHERE
     AND f.release_year BETWEEN 2017 AND 2019
     AND f.rental_rate > 1
 ORDER BY 
-    f.title ASC;
+    f.title;
 /*
  * Advantages: 
  Isolates the category lookup logic cleanly,
@@ -90,7 +90,7 @@ WHERE
     AND f.release_year BETWEEN 2017 AND 2019
     AND f.rental_rate > 1
 ORDER BY 
-    f.title ASC;
+    f.title;
 
 /*
  * Advantages: 
@@ -130,6 +130,7 @@ SELECT
 FROM 
     store_revenue_data
 GROUP BY 
+	store_id,
     address,
     address2
 ORDER BY 
@@ -170,7 +171,6 @@ ORDER BY
 Clean separation between store/address data and revenue calculation; 
 each store's revenue is calculated independently which can be easier to understand; 
 guarantees one row per store even if no revenue exists
-
  * Disadvantages: 
  Correlated subquery executes once per store which is inefficient;
  poor performance as it requires multiple passes through payment data; 
@@ -213,9 +213,10 @@ need to include store_id in GROUP BY even though it's not displayed to ensure co
 
 -- Task 1.3: Show top-5 actors by number of movies released after 2015
 -- Business Logic: Count films per actor where release_year > 2015, return top 5 actors sorted by film count descending
+-- Fixed: Using FETCH FIRST 5 ROWS WITH TIES instead of LIMIT to handle ties properly
 
--- Solution 1:CTE
 
+-- Solution 1: CTE
 WITH actor_movie_counts AS (
     SELECT 
         a.actor_id,
@@ -241,21 +242,23 @@ FROM
     actor_movie_counts
 ORDER BY 
     number_of_movies DESC
-LIMIT 5;
+FETCH FIRST 5 ROWS WITH TIES;
 
 /*
  * Advantages: 
  Very clear two-step logic showing aggregation first, then selection of top 5; 
  good readability with named intermediate result; 
- easy to modify if you want to change the limit or add additional filtering; 
+ easy to modify if you want to change the limit or add additional filtering;
+ handles ties properly with FETCH WITH TIES
+ 
  * Disadvantages: 
  Creates intermediate result set for all actors with their counts even though we only need top 5; 
  unnecessary complexity for a straightforward GROUP BY with LIMIT; 
  slightly more memory usage due to materializing all actor counts; 
  */
 
---Solution:2 Subquery
 
+-- Solution 2: Subquery 
 SELECT 
     first_name,
     last_name,
@@ -266,9 +269,9 @@ FROM (
         a.last_name,
         COUNT(f.film_id) AS number_of_movies
     FROM 
-        dvdrentals.actor a
-        INNER JOIN dvdrentals.film_actor fa ON a.actor_id = fa.actor_id
-        INNER JOIN dvdrentals.film f ON fa.film_id = f.film_id
+        public.actor a
+        INNER JOIN public.film_actor fa ON a.actor_id = fa.actor_id
+        INNER JOIN public.film f ON fa.film_id = f.film_id
     WHERE 
         f.release_year > 2015
     GROUP BY 
@@ -278,21 +281,23 @@ FROM (
 ) AS actor_counts
 ORDER BY 
     number_of_movies DESC
-LIMIT 5;
+FETCH FIRST 5 ROWS WITH TIES;
 
 /*
  * Advantages: 
  Compact structure that keeps aggregation logic contained; 
  allows sorting and limiting on the outer query which is cleaner; 
- performs well with single execution path; 
+ performs well with single execution path;
+ handles ties properly with FETCH WITH TIES
+ 
  * Disadvantages:
  Nested structure makes it slightly harder to read than direct approach; 
  subquery calculates counts for all actors before limiting to top 5 which is inefficient; 
  adds unnecessary layer when the same result can be achieved without subquery; 
  */
 
---Solution 3: JOIN
 
+-- Solution 3: JOIN
 SELECT 
     a.first_name,
     a.last_name,
@@ -309,7 +314,8 @@ GROUP BY
     a.last_name
 ORDER BY 
     number_of_movies DESC
-LIMIT 5;
+FETCH FIRST 5 ROWS WITH TIES;
+
 
 /*
  * Advantages: 
@@ -436,9 +442,9 @@ ORDER BY
 -- Task 2.1: Show top 3 employees who generated the most revenue in 2017 with their last store worked
 -- Business Logic: Sum payments per staff in 2017, identify last store based on most recent payment_date, return top 3 by revenue
 -- Assumptions: Staff works in store where they process payment; last store = store from most recent payment
+-- Fixed: Using FETCH FIRST 3 ROWS WITH TIES instead of LIMIT to handle ties properly
 
--- Solution 1:CTE
-
+-- Solution 1: CTE
 WITH employee_revenues AS (
     SELECT 
         s.staff_id,
@@ -480,13 +486,14 @@ FROM
     INNER JOIN employee_last_store els ON er.staff_id = els.staff_id
 ORDER BY 
     er.total_revenue DESC
-LIMIT 3;
+FETCH FIRST 3 ROWS WITH TIES;
 
 /*
  * Advantages: 
  Excellent readability with clear separation of revenue calculation and last store identification; 
  each CTE has a single, well-defined purpose making logic easy to follow; 
- great for understanding complex multi-step logic.
+ great for understanding complex multi-step logic;
+ handles ties properly with FETCH WITH TIES
  
  * Disadvantages: 
  Creates two intermediate result sets which uses more memory; 
@@ -496,7 +503,8 @@ LIMIT 3;
  requires understanding of DISTINCT ON PostgreSQL-specific syntax.
  */
 
---Solution:2 Subquery
+
+-- Solution 2: Subquery
 SELECT 
     s.first_name,
     s.last_name,
@@ -522,23 +530,24 @@ GROUP BY
     s.last_name
 ORDER BY 
     total_revenue DESC
-LIMIT 3;
+FETCH FIRST 3 ROWS WITH TIES;
 
 /*
  * Advantages: 
  Revenue calculation is straightforward in main query; 
  last store lookup is isolated in correlated subquery; 
- compact structure keeps related logic together; easier to see the main aggregation without CTE overhead.
+ compact structure keeps related logic together; easier to see the main aggregation without CTE overhead;
+ handles ties properly with FETCH WITH TIES
  
- *Disadvantages:
+ * Disadvantages:
  Correlated subquery executes once per employee which is inefficient; 
  poor performance as it scans payment-rental-inventory for each staff member; 
  higher resource usage with repeated subquery execution; subquery joins are hidden inside SELECT making overall query complexity less obvious; 
  harder to debug the last store logic.
  */
 
---Solution 3: JOIN
 
+-- Solution 3: JOIN
 SELECT 
     s.first_name,
     s.last_name,
@@ -570,15 +579,15 @@ GROUP BY
     last_store.store_id
 ORDER BY 
     total_revenue DESC
-LIMIT 3;
-
+FETCH FIRST 3 ROWS WITH TIES;
 
 /*
  * Advantages: 
  Good balance between performance and readability; 
  last store is pre-calculated once per employee in derived table; 
  single main query execution path; inline subquery makes it clear what data is being joined; 
- efficient with proper indexes.
+ efficient with proper indexes;
+ handles ties properly with FETCH WITH TIES
  
  * Disadvantages: 
  DISTINCT ON is PostgreSQL-specific syntax; 
@@ -591,9 +600,9 @@ LIMIT 3;
 -- Task 2.2: Show top 5 most rented movies with expected audience age based on MPA rating system
 -- Business Logic: Count rentals per film, map rating to expected minimum age, return top 5 by rental count
 -- MPA Ratings: G=0+, PG=5+, PG-13=13+, R=17+, NC-17=18+
+-- Fixed: Using FETCH FIRST 5 ROWS WITH TIES instead of LIMIT to handle ties properly
 
--- Solution 1:CTE
-
+-- Solution 1: CTE
 WITH movie_rental_counts AS (
     SELECT 
         f.film_id,
@@ -625,17 +634,21 @@ FROM
     movie_rental_counts
 ORDER BY 
     number_of_rentals DESC
-LIMIT 5;
+FETCH FIRST 5 ROWS WITH TIES;
+
 /*
  * Advantages: 
  Clear two-step logic separating rental counting from age mapping; 
- easy to test the rental counts independently before adding age logic.
+ easy to test the rental counts independently before adding age logic;
+ handles ties properly with FETCH WITH TIES
+ 
  * Disadvantages: 
  Unnecessary complexity with CTE for a simple aggregation and CASE statement; 
  creates intermediate result set for all movies when only top 5 are needed.
  */
 
---Solution:2 Subquery
+
+-- Solution 2: Subquery
 SELECT 
     title,
     number_of_rentals,
@@ -661,21 +674,22 @@ FROM (
         f.film_id,
         f.title,
         f.rating
-    ORDER BY 
-        number_of_rentals DESC
-    LIMIT 5
-) AS top_movies;
+) AS top_movies
+ORDER BY 
+    number_of_rentals DESC
+FETCH FIRST 5 ROWS WITH TIES;
 
 /*
  * Advantages: 
- Efficient by limiting to top 5 in the subquery before applying CASE logic; 
- compact structure with logical flow from aggregation to transformation.
+ Compact structure with logical flow from aggregation to transformation;
+ handles ties properly with FETCH WITH TIES
+ 
  * Disadvantages: 
- ORDER BY and LIMIT inside subquery can be less intuitive.
+ Subquery calculates for all movies before limiting which is less efficient than doing limit in subquery.
  */
 
---Solution 3: JOIN
 
+-- Solution 3: JOIN
 SELECT 
     f.title,
     COUNT(r.rental_id) AS number_of_rentals,
@@ -698,22 +712,25 @@ GROUP BY
     f.rating
 ORDER BY 
     number_of_rentals DESC
-LIMIT 5;
+FETCH FIRST 5 ROWS WITH TIES;
 
 /*
  * Advantages: 
  Best performance with single-pass aggregation; 
- simplest and most readable with all logic in one query.
+ simplest and most readable with all logic in one query;
+ handles ties properly with FETCH WITH TIES
+ 
  * Disadvantages: 
  CASE statement in SELECT can make the query look longer; 
  mixing aggregation with conditional logic in same query.
  */
 
+
 -- Task 3.V1: Find actors with longest gap between their latest film and current year (2025)
 -- Business Logic: Calculate years since last film appearance for each actor, show those with longest inactivity
+-- Fixed: Using EXTRACT(YEAR FROM NOW()) instead of hardcoded 2025
 
--- Solution 1:CTE
-
+-- Solution 1: CTE
 WITH actor_last_film AS (
     SELECT 
         a.actor_id,
@@ -733,21 +750,32 @@ SELECT
     first_name,
     last_name,
     last_film_year,
-    2025 - last_film_year AS years_since_last_film
+    EXTRACT(YEAR FROM NOW()) - last_film_year AS years_since_last_film
 FROM 
     actor_last_film
 ORDER BY 
     years_since_last_film DESC,
-    last_name ASC,
-    first_name ASC;
+    last_name,
+    first_name;
 
---Solution:2 Subquery
+/*
+ * Advantages:
+ Clear two-step logic showing aggregation first, then calculation;
+ easy to modify and understand;
+ uses dynamic current year
+ 
+ * Disadvantages:
+ Creates intermediate result set when calculation could be done directly;
+ adds complexity with CTE for a simple aggregation task.
+ */
 
+
+-- Solution 2: Subquery
 SELECT 
     first_name,
     last_name,
     last_film_year,
-    2025 - last_film_year AS years_since_last_film
+    EXTRACT(YEAR FROM NOW()) - last_film_year AS years_since_last_film
 FROM (
     SELECT 
         a.first_name,
@@ -764,25 +792,27 @@ FROM (
 ) AS actor_last_films
 ORDER BY 
     years_since_last_film DESC,
-    last_name ASC,
-    first_name ASC;
+    last_name,
+    first_name;
 
 /*
  * Advantages: 
  Compact structure with aggregation in subquery and calculation in outer query; 
- efficient single execution path.
+ efficient single execution path;
+ uses dynamic current year
+ 
  * Disadvantages: 
  Nested structure slightly reduces readability; 
  calculation in outer query separated from data source.
  */
 
---Solution 3: JOIN
 
+-- Solution 3: JOIN
 SELECT 
     a.first_name,
     a.last_name,
     MAX(f.release_year) AS last_film_year,
-    2025 - MAX(f.release_year) AS years_since_last_film
+    EXTRACT(YEAR FROM NOW()) - MAX(f.release_year) AS years_since_last_film
 FROM 
     public.actor a
     INNER JOIN public.film_actor fa ON a.actor_id = fa.actor_id
@@ -793,8 +823,8 @@ GROUP BY
     a.last_name
 ORDER BY 
     years_since_last_film DESC,
-    a.last_name ASC,
-    a.first_name ASC;
+    a.last_name,
+    a.first_name;
 
 /*
  *Advantages: 
