@@ -6,7 +6,7 @@
 
 -- Create database and schema
 
-CREATE DATABASE IF NOT EXISTS social_media_db;
+CREATE DATABASE social_media_db;
 
 CREATE SCHEMA IF NOT EXISTS social_platform;
 
