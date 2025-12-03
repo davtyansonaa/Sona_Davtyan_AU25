@@ -1,21 +1,19 @@
-
 -- Task 1: Create a dynamic view for sales revenue by category for current quarter
 
 -- in case we want to change number of columns shown in our sales_revenue_by_category_qtr view run:
+-- DROP VIEW IF EXISTS public.sales_revenue_by_category_qtr; 
 
--- DROP VIEW IF EXISTS sales_revenue_by_category_qtr; 
-
-CREATE OR REPLACE VIEW sales_revenue_by_category_qtr AS
+CREATE OR REPLACE VIEW public.sales_revenue_by_category_qtr AS
 SELECT 
     c.name AS category,
     SUM(p.amount) AS total_revenue
 FROM 
-    payment p
-    INNER JOIN rental r ON p.rental_id = r.rental_id
-    INNER JOIN inventory i ON r.inventory_id = i.inventory_id
-    INNER JOIN film f ON i.film_id = f.film_id
-    INNER JOIN film_category fc ON f.film_id = fc.film_id
-    INNER JOIN category c ON fc.category_id = c.category_id
+    public.payment p
+    INNER JOIN public.rental r ON p.rental_id = r.rental_id
+    INNER JOIN public.inventory i ON r.inventory_id = i.inventory_id
+    INNER JOIN public.film f ON i.film_id = f.film_id
+    INNER JOIN public.film_category fc ON f.film_id = fc.film_id
+    INNER JOIN public.category c ON fc.category_id = c.category_id
 WHERE 
     EXTRACT(QUARTER FROM p.payment_date) = EXTRACT(QUARTER FROM CURRENT_DATE)
     AND EXTRACT(YEAR FROM p.payment_date) = EXTRACT(YEAR FROM CURRENT_DATE)
@@ -27,12 +25,12 @@ ORDER BY
     total_revenue DESC;
 
 -- to test the view run:
--- SELECT * FROM sales_revenue_by_category_qtr;
+-- SELECT * FROM public.sales_revenue_by_category_qtr;
 
 
 -- Task 2: Create query language function with quarter/year parameter
 
-CREATE OR REPLACE FUNCTION get_sales_revenue_by_category_qtr(
+CREATE OR REPLACE FUNCTION public.get_sales_revenue_by_category_qtr(
     p_quarter_year TEXT
 )
 RETURNS TABLE(category VARCHAR, total_revenue NUMERIC) 
@@ -42,12 +40,12 @@ AS $$
         c.name AS category,
         SUM(p.amount) AS total_revenue
     FROM 
-        payment p
-        INNER JOIN rental r ON p.rental_id = r.rental_id
-        INNER JOIN inventory i ON r.inventory_id = i.inventory_id
-        INNER JOIN film f ON i.film_id = f.film_id
-        INNER JOIN film_category fc ON f.film_id = fc.film_id
-        INNER JOIN category c ON fc.category_id = c.category_id
+        public.payment p
+        INNER JOIN public.rental r ON p.rental_id = r.rental_id
+        INNER JOIN public.inventory i ON r.inventory_id = i.inventory_id
+        INNER JOIN public.film f ON i.film_id = f.film_id
+        INNER JOIN public.film_category fc ON f.film_id = fc.film_id
+        INNER JOIN public.category c ON fc.category_id = c.category_id
     WHERE 
         TO_CHAR(p.payment_date, 'Q-YYYY') = p_quarter_year
     GROUP BY 
@@ -59,19 +57,19 @@ AS $$
 $$;
 
 -- to test the function (example with Q1-2007 format)
--- SELECT * FROM get_sales_revenue_by_category_qtr('1-2007');
+-- SELECT * FROM public.get_sales_revenue_by_category_qtr('1-2007');
 
 
 -- Task 3: Create function to find most popular film by country
 
-CREATE OR REPLACE FUNCTION core.most_popular_films_by_countries(
+CREATE OR REPLACE FUNCTION public.most_popular_films_by_countries(
     p_countries TEXT[]
 )
 RETURNS TABLE(
-    country VARCHAR,
-    film_title VARCHAR,
+    country_name VARCHAR(50),
+    film_title VARCHAR(255),
     rating MPAA_RATING,
-    language VARCHAR,
+    language_name VARCHAR(20),
     length SMALLINT,
     release_year YEAR
 ) 
@@ -86,42 +84,48 @@ BEGIN
     RETURN QUERY
     WITH rental_counts AS (
         SELECT 
-            co.country,
-            f.film_id,
-            f.title AS film_title,
-            f.rating,
-            l.name AS language,
-            f.length,
-            f.release_year,
-            COUNT(r.rental_id) AS rental_count,
-            ROW_NUMBER() OVER (PARTITION BY co.country ORDER BY COUNT(r.rental_id) DESC) AS rn
+            co.country::VARCHAR(50) AS cnt,
+            f.title::VARCHAR(255) AS ttl,
+            f.rating AS rtg,
+            l.name::VARCHAR(20) AS lng,
+            f.length AS len,
+            f.release_year AS yr,
+            COUNT(r.rental_id) AS rental_count
         FROM 
-            country co
-            INNER JOIN city ci ON co.country_id = ci.country_id
-            INNER JOIN address a ON ci.city_id = a.city_id
-            INNER JOIN customer cust ON a.address_id = cust.address_id
-            INNER JOIN rental r ON cust.customer_id = r.customer_id
-            INNER JOIN inventory inv ON r.inventory_id = inv.inventory_id
-            INNER JOIN film f ON inv.film_id = f.film_id
-            INNER JOIN language l ON f.language_id = l.language_id
+            public.country co
+            INNER JOIN public.city ci ON co.country_id = ci.country_id
+            INNER JOIN public.address a ON ci.city_id = a.city_id
+            INNER JOIN public.customer cust ON a.address_id = cust.address_id
+            INNER JOIN public.rental r ON cust.customer_id = r.customer_id
+            INNER JOIN public.inventory inv ON r.inventory_id = inv.inventory_id
+            INNER JOIN public.film f ON inv.film_id = f.film_id
+            INNER JOIN public.language l ON f.language_id = l.language_id
         WHERE 
             co.country = ANY(p_countries)
         GROUP BY 
             co.country, f.film_id, f.title, f.rating, l.name, f.length, f.release_year
+    ),
+    max_rentals AS (
+        SELECT 
+            cnt,
+            MAX(rental_count) AS max_count
+        FROM 
+            rental_counts
+        GROUP BY 
+            cnt
     )
     SELECT 
-        rc.country,
-        rc.film_title,
-        rc.rating,
-        rc.language,
-        rc.length,
-        rc.release_year
+        rc.cnt,
+        rc.ttl,
+        rc.rtg,
+        rc.lng,
+        rc.len,
+        rc.yr
     FROM 
         rental_counts rc
-    WHERE 
-        rc.rn = 1
+        INNER JOIN max_rentals mr ON rc.cnt = mr.cnt AND rc.rental_count = mr.max_count
     ORDER BY 
-        rc.country;
+        rc.cnt, rc.ttl;
     
     -- Check if any results were returned
     IF NOT FOUND THEN
@@ -131,25 +135,26 @@ END;
 $$;
 
 -- to test the function
--- SELECT * FROM core.most_popular_films_by_countries(ARRAY['Afghanistan','Brazil','United States']);
+-- SELECT * FROM public.most_popular_films_by_countries(ARRAY['Afghanistan','Brazil','United States']);
 
 
 -- Task 4: Create function to find films in stock by partial title match
 
-CREATE OR REPLACE FUNCTION core.films_in_stock_by_title(
+CREATE OR REPLACE FUNCTION public.films_in_stock_by_title(
     p_title_pattern TEXT
 )
 RETURNS TABLE(
     row_num BIGINT,
-    film_title VARCHAR,
-    language_name VARCHAR,
-    customer_name TEXT,
+    film_title VARCHAR(255),
+    language_name VARCHAR(20),
+    customer_name VARCHAR(100),
     rental_date TIMESTAMP
 ) 
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_result_count INTEGER;
+    v_row_counter BIGINT := 0;
 BEGIN
     -- Validate input
     IF p_title_pattern IS NULL OR p_title_pattern = '' THEN
@@ -162,33 +167,30 @@ BEGIN
     END IF;
 
     RETURN QUERY
-    WITH film_rentals AS (
+    SELECT 
+        (ROW_NUMBER() OVER ())::BIGINT AS row_num,
+        sub.film_title,
+        sub.language_name,
+        sub.customer_name,
+        sub.rental_date
+    FROM (
         SELECT 
-            f.title AS film_title,
-            l.name AS language_name,
-            CONCAT(c.first_name, ' ', c.last_name) AS customer_name,
-            r.rental_date,
-            r.return_date
+            f.title::VARCHAR(255) AS film_title,
+            l.name::VARCHAR(20) AS language_name,
+            (c.first_name || ' ' || c.last_name)::VARCHAR(100) AS customer_name,
+            r.rental_date::TIMESTAMP AS rental_date
         FROM 
-            film f
-            INNER JOIN language l ON f.language_id = l.language_id
-            INNER JOIN inventory i ON f.film_id = i.film_id
-            LEFT JOIN rental r ON i.inventory_id = r.inventory_id
-            LEFT JOIN customer c ON r.customer_id = c.customer_id
+            public.film f
+            INNER JOIN public.language l ON f.language_id = l.language_id
+            INNER JOIN public.inventory i ON f.film_id = i.film_id
+            LEFT JOIN public.rental r ON i.inventory_id = r.inventory_id
+            LEFT JOIN public.customer c ON r.customer_id = c.customer_id
         WHERE 
             f.title ILIKE p_title_pattern
             AND (r.return_date IS NOT NULL OR r.rental_id IS NULL)
-    )
-    SELECT 
-        ROW_NUMBER() OVER (ORDER BY fr.film_title, fr.rental_date DESC) AS row_num,
-        fr.film_title,
-        fr.language_name,
-        fr.customer_name,
-        fr.rental_date
-    FROM 
-        film_rentals fr
-    ORDER BY 
-        fr.film_title, fr.rental_date DESC;
+        ORDER BY 
+            f.title, r.rental_date DESC
+    ) sub;
 
     -- Get the count of results
     GET DIAGNOSTICS v_result_count = ROW_COUNT;
@@ -200,16 +202,16 @@ END;
 $$;
 
 -- Test the function
--- SELECT * FROM core.films_in_stock_by_title('%love%');
+-- SELECT * FROM public.films_in_stock_by_title('%love%');
 
 
 -- ============================================================================
 -- Task 5: Create procedure to insert new movie with validation
 -- ============================================================================
 
-CREATE OR REPLACE FUNCTION core.new_movie(
+CREATE OR REPLACE FUNCTION public.new_movie(
     p_title VARCHAR,
-    p_release_year INTEGER DEFAULT NULL,
+    p_release_year INTEGER DEFAULT EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER,
     p_language VARCHAR DEFAULT 'Klingon'
 )
 RETURNS INTEGER
@@ -218,7 +220,6 @@ AS $$
 DECLARE
     v_new_film_id INTEGER;
     v_language_id INTEGER;
-    v_final_release_year INTEGER;
     v_film_exists INTEGER;
 BEGIN
     -- Validate title
@@ -226,39 +227,44 @@ BEGIN
         RAISE EXCEPTION 'Movie title cannot be null or empty';
     END IF;
 
-    -- Set release year to current year if not provided
-    v_final_release_year := COALESCE(p_release_year, EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER);
-
     -- Validate release year
-    IF v_final_release_year < 1800 OR v_final_release_year > EXTRACT(YEAR FROM CURRENT_DATE) + 10 THEN
+    IF p_release_year < 1800 OR p_release_year > EXTRACT(YEAR FROM CURRENT_DATE) + 10 THEN
         RAISE EXCEPTION 'Invalid release year: %. Must be between 1800 and %', 
-            v_final_release_year, EXTRACT(YEAR FROM CURRENT_DATE) + 10;
+            p_release_year, EXTRACT(YEAR FROM CURRENT_DATE) + 10;
     END IF;
 
-    -- Check if language exists
+    -- Check if language exists, if not create it
     SELECT language_id INTO v_language_id
-    FROM language
+    FROM public.language
     WHERE name = p_language;
 
     IF v_language_id IS NULL THEN
-        RAISE EXCEPTION 'Language "%" does not exist in the language table', p_language;
+        -- Generate new language ID
+        SELECT COALESCE(MAX(language_id), 0) + 1 INTO v_language_id
+        FROM public.language;
+        
+        -- Insert new language
+        INSERT INTO public.language (language_id, name, last_update)
+        VALUES (v_language_id, p_language, CURRENT_TIMESTAMP);
+        
+        RAISE NOTICE 'Created new language "%" with ID %', p_language, v_language_id;
     END IF;
 
     -- Check for duplicate title and year
     SELECT COUNT(*) INTO v_film_exists
-    FROM film
-    WHERE title = p_title AND release_year = v_final_release_year;
+    FROM public.film
+    WHERE title = p_title AND release_year = p_release_year;
 
     IF v_film_exists > 0 THEN
-        RAISE EXCEPTION 'A film with title "%" and release year % already exists', p_title, v_final_release_year;
+        RAISE EXCEPTION 'A film with title "%" and release year % already exists', p_title, p_release_year;
     END IF;
 
     -- Generate new film ID
     SELECT COALESCE(MAX(film_id), 0) + 1 INTO v_new_film_id
-    FROM film;
+    FROM public.film;
 
     -- Insert the new film
-    INSERT INTO film (
+    INSERT INTO public.film (
         film_id,
         title,
         release_year,
@@ -270,7 +276,7 @@ BEGIN
     ) VALUES (
         v_new_film_id,
         p_title,
-        v_final_release_year,
+        p_release_year,
         v_language_id,
         3,  -- rental duration: 3 days
         4.99,  -- rental rate
@@ -289,14 +295,13 @@ END;
 $$;
 
 -- Test the function with default parameters
--- SELECT core.new_movie('The Adventure Begins');
+-- SELECT public.new_movie('The Adventure Begins');
 
 -- Test with custom year and language
--- SELECT core.new_movie('Epic Journey', 2023, 'English');
+-- SELECT public.new_movie('Epic Journey', 2023, 'English');
 
 -- Test error handling (duplicate)
--- SELECT core.new_movie('The Adventure Begins');  -- Should raise exception
+-- SELECT public.new_movie('The Adventure Begins');  -- should raise exception
 
--- Test error handling (invalid language)
--- SELECT core.new_movie('Another Film', 2024, 'Elvish');  -- Should raise exception
-
+-- Test with new language (will auto-create)
+-- SELECT public.new_movie('Another Film', 2024, 'Elvish');
