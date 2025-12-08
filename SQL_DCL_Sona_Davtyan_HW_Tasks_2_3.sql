@@ -127,10 +127,6 @@ GRANT CONNECT ON DATABASE dvdrental TO client_karl_seal;
 
 -- Task 3: Implement Row-Level Security
 
-
--- customer_id = 526
-
-
 -- 1. Enable Row-Level Security on rental table
 ALTER TABLE public.rental ENABLE ROW LEVEL SECURITY;
 
@@ -140,12 +136,18 @@ FROM pg_tables
 WHERE tablename = 'rental';
 
 
--- 2. Create policy for rental table
--- This policy allows the customer role to see only their own rentals
+-- 2. Create universal policy for rental table
+
+DROP POLICY IF EXISTS customer_rental_policy ON public.rental;
+
 CREATE POLICY customer_rental_policy ON public.rental
     FOR ALL
-    TO client_karl_seal
-    USING (customer_id = 526);
+    TO PUBLIC  -- Applies to all roles
+    USING (
+        customer_id = CAST(
+            SUBSTRING(CURRENT_USER FROM 'client_(\d+)') AS INTEGER
+        )
+    );
 
 -- Verify policy creation
 SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual
@@ -162,11 +164,18 @@ FROM pg_tables
 WHERE tablename = 'payment';
 
 
--- 4. Create policy for payment table
+-- 4. Create universal policy for payment table
+DROP POLICY IF EXISTS customer_payment_policy ON public.payment;
+
 CREATE POLICY customer_payment_policy ON public.payment
     FOR ALL
-    TO client_karl_seal
-    USING (customer_id = 526);
+    TO PUBLIC  -- Applies to all roles
+    USING (
+        -- Extract customer_id from role name: client_526 -> 526
+        customer_id = CAST(
+            SUBSTRING(CURRENT_USER FROM 'client_(\d+)') AS INTEGER
+        )
+    );
 
 -- Verify policy creation
 SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual
@@ -174,53 +183,60 @@ FROM pg_policies
 WHERE tablename = 'payment';
 
 
--- 5. Grant SELECT permission to the customer role
-GRANT SELECT ON public.rental TO client_karl_seal;
-GRANT SELECT ON public.payment TO client_karl_seal;
+-- 5. Create customer roles for testing (using customer_id in role name)
+SELECT c.customer_id, c.first_name, c.last_name,
+       COUNT(DISTINCT r.rental_id) as rental_count,
+       COUNT(DISTINCT p.payment_id) as payment_count
+FROM public.customer c
+LEFT JOIN public.rental r ON c.customer_id = r.customer_id
+LEFT JOIN public.payment p ON c.customer_id = p.customer_id
+GROUP BY c.customer_id, c.first_name, c.last_name
+HAVING COUNT(DISTINCT r.rental_id) > 0 AND COUNT(DISTINCT p.payment_id) > 0
+ORDER BY rental_count DESC
+LIMIT 5;
 
--- Verify permissions
-SELECT grantee, table_name, privilege_type
-FROM information_schema.role_table_grants
-WHERE grantee = 'client_karl_seal'
-ORDER BY table_name;
+-- Create roles for multiple customers 
+
+-- Example for customer_id = 526 (Karl Seal, which we can adjust and create other customers)
+DROP ROLE IF EXISTS client_526;
+CREATE ROLE client_526 WITH LOGIN PASSWORD 'password526';
+GRANT CONNECT ON DATABASE dvdrental TO client_526;
+GRANT SELECT ON public.rental TO client_526;
+GRANT SELECT ON public.payment TO client_526;
+
+-- Example for customer_id = 148 (another customer)
+DROP ROLE IF EXISTS client_148;
+CREATE ROLE client_148 WITH LOGIN PASSWORD 'password148';
+GRANT CONNECT ON DATABASE dvdrental TO client_148;
+GRANT SELECT ON public.rental TO client_148;
+GRANT SELECT ON public.payment TO client_148;
+
+-- Verify role creation
+SELECT rolname, rolcanlogin 
+FROM pg_roles 
+WHERE rolname LIKE 'client_%'
+ORDER BY rolname;
+
+-- 6. Test RLS with customer 526 (Karl Seal)
+SET ROLE client_526;
 
 
--- 6. Test the row-level security 
-SET ROLE client_karl_seal;
-
--- Query rental table - should only see rentals for customer_id = 1
+-- Should only see rentals for customer_id = 526
 SELECT rental_id, rental_date, customer_id, return_date
 FROM public.rental
 ORDER BY rental_date DESC
-LIMIT 10;
+LIMIT 5;
 
--- Count total rentals visible to this user
+-- Count visible rentals
 SELECT COUNT(*) as my_rentals FROM public.rental;
 
--- Query payment table - should only see payments for customer_id = 1
+-- Should only see payments for customer_id = 526
 SELECT payment_id, payment_date, customer_id, amount
 FROM public.payment
 ORDER BY payment_date DESC
-LIMIT 10;
+LIMIT 5;
 
--- Count total payments visible to this user
+-- Count visible payments
 SELECT COUNT(*) as my_payments FROM public.payment;
 
-RESET ROLE;
-
-
--- 7. Verify RLS is working we are comparing results as superuser
-SELECT 
-    (SELECT COUNT(*) FROM rental WHERE customer_id = 526) as actual_rentals,
-    (SELECT COUNT(*) FROM payment WHERE customer_id = 526) as actual_payments;-- we can see that the results are same
-
--- Try to query other customers' data as client_karl_seal (returns empty)
-SET ROLE client_karl_seal;
-
--- This should return 0 rows even though other customers exist
-SELECT COUNT(*) as other_customer_rentals 
-FROM rental 
-WHERE customer_id != 526;
-
-RESET ROLE;
-
+--RESET ROLE;
