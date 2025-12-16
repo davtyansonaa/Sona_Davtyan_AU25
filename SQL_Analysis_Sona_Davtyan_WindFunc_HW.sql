@@ -196,11 +196,7 @@ SELECT
     TO_CHAR(
         SUM(s.amount_sold) FILTER (WHERE co.country_region = 'Europe'), 
         'FM999999990.00'
-    ) AS europe_sales,
-    TO_CHAR(
-        SUM(s.amount_sold), 
-        'FM999999990.00'
-    ) AS total_sales
+    ) AS europe_sales
 FROM sh.sales s
 JOIN sh.products p ON s.prod_id = p.prod_id
 JOIN sh.times t ON s.time_id = t.time_id
