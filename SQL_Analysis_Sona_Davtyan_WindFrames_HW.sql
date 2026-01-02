@@ -6,12 +6,12 @@ WITH regional_sales AS (
         t.calendar_year,
         ch.channel_desc,
         SUM(s.amount_sold) AS amount_sold
-    FROM sales s
-    JOIN times t ON s.time_id = t.time_id
-    JOIN channels ch ON s.channel_id = ch.channel_id
-    JOIN customers cu ON s.cust_id = cu.cust_id
-    JOIN countries co ON cu.country_id = co.country_id
-    WHERE t.calendar_year BETWEEN 1999 AND 2001
+    FROM sh.sales s
+    JOIN sh.times t ON s.time_id = t.time_id
+    JOIN sh.channels ch ON s.channel_id = ch.channel_id
+    JOIN sh.customers cu ON s.cust_id = cu.cust_id
+    JOIN sh.countries co ON cu.country_id = co.country_id
+    WHERE t.calendar_year BETWEEN 1998 AND 2001
       AND co.country_region IN ('Americas', 'Asia', 'Europe')
     GROUP BY co.country_region, t.calendar_year, ch.channel_desc
 ),
@@ -22,25 +22,37 @@ regional_totals AS (
         SUM(amount_sold) AS total_by_region_year
     FROM regional_sales
     GROUP BY country_region, calendar_year
+),
+calculated_metrics AS (
+    SELECT 
+        rs.country_region,
+        rs.calendar_year,
+        rs.channel_desc,
+        rs.amount_sold,
+        ROUND((rs.amount_sold / rt.total_by_region_year) * 100, 2) AS "% BY CHANNELS",
+        ROUND(LAG(rs.amount_sold / rt.total_by_region_year * 100, 1) 
+            OVER (PARTITION BY rs.country_region, rs.channel_desc 
+                  ORDER BY rs.calendar_year), 2) AS "% PREVIOUS PERIOD",
+        ROUND((rs.amount_sold / rt.total_by_region_year * 100) - 
+            LAG(rs.amount_sold / rt.total_by_region_year * 100, 1) 
+            OVER (PARTITION BY rs.country_region, rs.channel_desc 
+                  ORDER BY rs.calendar_year), 2) AS "% DIFF"
+    FROM regional_sales rs
+    JOIN regional_totals rt 
+        ON rs.country_region = rt.country_region 
+        AND rs.calendar_year = rt.calendar_year
 )
 SELECT 
-    rs.country_region,
-    rs.calendar_year,
-    rs.channel_desc,
-    rs.amount_sold,
-    ROUND((rs.amount_sold / rt.total_by_region_year) * 100, 2) AS "% BY CHANNELS",
-    ROUND(LAG(rs.amount_sold / rt.total_by_region_year * 100, 1) 
-        OVER (PARTITION BY rs.country_region, rs.channel_desc 
-              ORDER BY rs.calendar_year), 2) AS "% PREVIOUS PERIOD",
-    ROUND((rs.amount_sold / rt.total_by_region_year * 100) - 
-        LAG(rs.amount_sold / rt.total_by_region_year * 100, 1) 
-        OVER (PARTITION BY rs.country_region, rs.channel_desc 
-              ORDER BY rs.calendar_year), 2) AS "% DIFF"
-FROM regional_sales rs
-JOIN regional_totals rt 
-    ON rs.country_region = rt.country_region 
-    AND rs.calendar_year = rt.calendar_year
-ORDER BY rs.country_region, rs.calendar_year, rs.channel_desc;
+    country_region,
+    calendar_year,
+    channel_desc,
+    amount_sold,
+    "% BY CHANNELS",
+    "% PREVIOUS PERIOD",
+    "% DIFF"
+FROM calculated_metrics
+WHERE calendar_year BETWEEN 1999 AND 2001
+ORDER BY country_region, calendar_year, channel_desc;
 
 
 -- Task 2: Weekly sales report with cumulative sum and centered moving average
@@ -50,12 +62,13 @@ WITH daily_sales AS (
         t.time_id,
         t.calendar_week_number,
         t.day_name,
+        t.day_number_in_week,
         SUM(s.amount_sold) AS sales
-    FROM sales s
-    JOIN times t ON s.time_id = t.time_id
+    FROM sh.sales s
+    JOIN sh.times t ON s.time_id = t.time_id
     WHERE t.calendar_year = 1999
-      AND t.calendar_week_number IN (49, 50, 51)
-    GROUP BY t.time_id, t.calendar_week_number
+      AND t.calendar_week_number IN (48, 49, 50, 51, 52)
+    GROUP BY t.time_id, t.calendar_week_number, t.day_name, t.day_number_in_week
 )
 SELECT 
     time_id,
@@ -63,16 +76,22 @@ SELECT
     day_name,
     sales,
     SUM(sales) OVER (
+        PARTITION BY calendar_week_number
         ORDER BY time_id
         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
     ) AS cum_sum,
     ROUND(
-        AVG(sales) OVER (
-            ORDER BY time_id
-            ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING
-        ), 2
+        CASE 
+            WHEN day_number_in_week = 1 THEN  -- Monday
+                AVG(sales) OVER (ORDER BY time_id ROWS BETWEEN 3 PRECEDING AND 1 FOLLOWING)
+            WHEN day_number_in_week = 5 THEN  -- Friday
+                AVG(sales) OVER (ORDER BY time_id ROWS BETWEEN 1 PRECEDING AND 3 FOLLOWING)
+            ELSE 
+                AVG(sales) OVER (ORDER BY time_id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)
+        END, 2
     ) AS centered_3_day_avg
 FROM daily_sales
+WHERE calendar_week_number IN (49, 50, 51)
 ORDER BY time_id;
 
 
@@ -91,9 +110,9 @@ WITH daily_product_sales AS (
         t.calendar_month_number,
         p.prod_category,
         SUM(s.amount_sold) AS daily_sales
-    FROM sales s
-    JOIN times t ON s.time_id = t.time_id
-    JOIN products p ON s.prod_id = p.prod_id
+    FROM sh.sales s
+    JOIN sh.times t ON s.time_id = t.time_id
+    JOIN sh.products p ON s.prod_id = p.prod_id
     WHERE t.calendar_year = 2000
       AND t.calendar_month_number = 1
       AND p.prod_category = 'Electronics'
@@ -133,9 +152,9 @@ WITH dated_sales AS (
         (t.calendar_month_number - 1) * 31 + t.day_number_in_month AS day_offset,
         ch.channel_desc,
         SUM(s.amount_sold) AS daily_sales
-    FROM sales s
-    JOIN times t ON s.time_id = t.time_id
-    JOIN channels ch ON s.channel_id = ch.channel_id
+    FROM sh.sales s
+    JOIN sh.times t ON s.time_id = t.time_id
+    JOIN sh.channels ch ON s.channel_id = ch.channel_id
     WHERE t.calendar_year = 2000
       AND t.calendar_quarter_number = 1
       AND ch.channel_desc = 'Direct Sales'
@@ -179,9 +198,9 @@ WITH weekly_channel_sales AS (
             PARTITION BY t.calendar_year
             ORDER BY SUM(s.amount_sold) DESC
         ) AS sales_rank
-    FROM sales s
-    JOIN times t ON s.time_id = t.time_id
-    JOIN channels ch ON s.channel_id = ch.channel_id
+    FROM sh.sales s
+    JOIN sh.times t ON s.time_id = t.time_id
+    JOIN sh.channels ch ON s.channel_id = ch.channel_id
     WHERE t.calendar_year = 2000
     GROUP BY t.calendar_year, t.calendar_week_number, ch.channel_desc
 )
@@ -204,6 +223,3 @@ SELECT
 FROM weekly_channel_sales
 WHERE calendar_week_number BETWEEN 1 AND 10
 ORDER BY calendar_year, sales_rank, calendar_week_number;
-
-
-
