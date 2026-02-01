@@ -2,6 +2,8 @@
 Module for preparing inverted indexes based on uploaded documents
 """
 
+import json
+import re
 import sys
 from argparse import ArgumentParser, ArgumentTypeError, FileType
 from io import TextIOWrapper
@@ -44,11 +46,21 @@ class InvertedIndex:
     """
 
     def __init__(self, words_ids: Dict[str, List[int]]):
-        pass
+        self.words_ids = words_ids
 
     def query(self, words: List[str]) -> List[int]:
         """Return the list of relevant documents for the given query"""
-        pass
+        if not words:
+            return []
+
+        # Get document IDs for the first word
+        result_set = set(self.words_ids.get(words[0], []))
+
+        # Intersect with document IDs for remaining words
+        for word in words[1:]:
+            result_set &= set(self.words_ids.get(word, []))
+
+        return sorted(list(result_set))
 
     def dump(self, filepath: str) -> None:
         """
@@ -56,7 +68,8 @@ class InvertedIndex:
         :param filepath: path to file with documents
         :return: None
         """
-        pass
+        with open(filepath, 'w', encoding='utf-8') as f:
+            json.dump(self.words_ids, f, ensure_ascii=False, indent=2)
 
     @classmethod
     def load(cls, filepath: str):
@@ -65,16 +78,33 @@ class InvertedIndex:
         :param filepath: path to file with documents
         :return: InvertedIndex
         """
-        pass
+        with open(filepath, 'r', encoding='utf-8') as f:
+            words_ids = json.load(f)
+        return cls(words_ids)
 
 
 def load_documents(filepath: str) -> Dict[int, str]:
     """
-    Allow us to upload documents from either tempopary directory or local storage
+    Allow us to upload documents from either temporary directory or local storage
     :param filepath: path to file with documents
     :return: Dict[int, str]
     """
-    pass
+    documents = {}
+    with open(filepath, 'r', encoding='utf-8') as f:
+        for line in f:
+            doc_id, content = line.lower().split("\t", 1)
+            doc_id = int(doc_id)
+            documents[doc_id] = content.strip()
+    return documents
+
+
+def load_stop_words(filepath: str = "__stop_words_en.txt") -> set:
+    """Load stop words from file"""
+    try:
+        with open(filepath, 'r', encoding='utf-8') as f:
+            return set(word.strip().lower() for word in f)
+    except FileNotFoundError:
+        return set()
 
 
 def build_inverted_index(documents: Dict[int, str]) -> InvertedIndex:
@@ -83,7 +113,28 @@ def build_inverted_index(documents: Dict[int, str]) -> InvertedIndex:
     :param documents: dict with documents
     :return: InvertedIndex class
     """
-    pass
+    stop_words = load_stop_words()
+    words_ids = {}
+
+    for doc_id, content in documents.items():
+        # Split content into words using regex
+        words = re.split(r"\W+", content)
+
+        # Filter out stop words and empty strings
+        words = [word for word in words if word and word not in stop_words]
+
+        # Build inverted index
+        for word in words:
+            if word not in words_ids:
+                words_ids[word] = []
+            if doc_id not in words_ids[word]:
+                words_ids[word].append(doc_id)
+
+    # Sort document IDs for each word
+    for word in words_ids:
+        words_ids[word].sort()
+
+    return InvertedIndex(words_ids)
 
 
 def callback_build(arguments) -> None:
@@ -116,13 +167,24 @@ def process_query(queries, index) -> None:
     :return: None
     """
     inverted_index = InvertedIndex.load(index)
-    for query in queries:
-        print(query[0])
-        if isinstance(query, str):
-            query = query.strip().split()
 
-        doc_indexes = ",".join(str(value) for value in inverted_index.query(query))
-        print(doc_indexes)
+    # Handle file input
+    if hasattr(queries, 'read'):
+        for line in queries:
+            query = line.strip().split()
+            if query:
+                print(" ".join(query))
+                doc_indexes = ",".join(str(value) for value in inverted_index.query(query))
+                print(doc_indexes)
+    else:
+        # Handle command line queries
+        for query in queries:
+            print(" ".join(query))
+            if isinstance(query, str):
+                query = query.strip().split()
+
+            doc_indexes = ",".join(str(value) for value in inverted_index.query(query))
+            print(doc_indexes)
 
 
 def setup_subparsers(parser) -> None:
@@ -172,7 +234,6 @@ def setup_subparsers(parser) -> None:
         "--query_from_file",
         dest="query",
         type=EncodedFileType("r", encoding="utf-8"),
-        # default=TextIOWrapper(sys.stdin.buffer, encoding='utf-8'),
         help="query file to get queries for inverted index",
     )
     query_parser.set_defaults(callback=callback_query)
